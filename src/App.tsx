@@ -7,7 +7,8 @@ type Item = {
   name: string;
   unit: string;
   price: number;
-  perPm?: number; // для фикс-позиций отсутствует
+  perPm?: number; // норма на пог. метр — для авто-расчёта
+  qty?: number;   // общее количество — для ручных позиций
 };
 
 const defaults = { height: 2, lagsRows: 2, postStep: 2.5 };
@@ -25,8 +26,8 @@ const initialData = {
     { id: "disc", name: "Диск отрезной 125", unit: "шт", price: 60, perPm: 0.05 },
   ] as Item[],
   fixed: [
-    { id: "gate", name: "Ворота эконом", unit: "шт", price: 15000 },
-    { id: "wicket", name: "Калитка эконом", unit: "шт", price: 5000 },
+    { id: "gate", name: "Ворота эконом", unit: "шт", price: 15000, qty: 1 },
+    { id: "wicket", name: "Калитка эконом", unit: "шт", price: 5000, qty: 1 },
   ] as Item[],
 };
 
@@ -38,7 +39,11 @@ db.version(1).stores({ state: "key" });
 
 async function loadState(): Promise<Data> {
   const rec = await db.table("state").get("main");
-  return rec ? { ...initialData, ...(rec.value as Data) } : initialData;
+  if (!rec) return initialData;
+  const merged = { ...initialData, ...(rec.value as Data) };
+  // Миграция: у старых ворот/калитки не было qty — ставим 1, чтобы они не пропали из расчёта
+  merged.fixed = merged.fixed.map((f) => (f.qty === undefined ? { ...f, qty: 1 } : f));
+  return merged;
 }
 
 function saveState(value: Data) {
@@ -48,48 +53,63 @@ function saveState(value: Data) {
 // Числа с разделителями тысяч: 25 500 вместо 25500
 const fmt = (n: number) => n.toLocaleString("ru-RU");
 
-// Окно редактирования одного пункта
+// Окно редактирования / добавления одного пункта
 function EditModal({ item, onSave, onClose }: {
   item: Item;
   onSave: (i: Item) => void;
   onClose: () => void;
 }) {
   const [name, setName] = useState(item.name);
+  const [unit, setUnit] = useState(item.unit);
   const [price, setPrice] = useState(String(item.price));
+  const [auto, setAuto] = useState(item.perPm !== undefined);
   const [perPm, setPerPm] = useState(item.perPm === undefined ? "" : String(item.perPm));
+  const [qty, setQty] = useState(item.qty === undefined ? "" : String(item.qty));
+
+  const num = (s: string) => (s === "" ? 0 : +s);
+
+  const handleSave = () => {
+    onSave({
+      ...item,
+      name,
+      unit: unit.trim() || "шт",
+      price: num(price),
+      perPm: auto ? num(perPm) : undefined,
+      qty: auto ? undefined : num(qty),
+    });
+    onClose();
+  };
 
   return (
     <div className="overlay" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
-        <h3>Редактирование</h3>
+        <h3>{name === "" && item.name === "" ? "Новая позиция" : "Редактирование"}</h3>
         <label>Название</label>
         <input value={name} onChange={(e) => setName(e.target.value)} />
-        <label>Цена, ₽ за {item.unit}</label>
+        <label>Единица измерения</label>
+        <input value={unit} onChange={(e) => setUnit(e.target.value)} />
+        <label>Цена, ₽ за {unit || "…"}</label>
         <input type="number" placeholder="0" value={price}
           onChange={(e) => setPrice(e.target.value)} />
-        {item.perPm !== undefined && (
+        <label className="check-label">
+          <input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
+          Считать от пог. метров
+        </label>
+        {auto ? (
           <>
-            <label>Норма на пог. метр ({item.unit})</label>
+            <label>Норма на пог. метр ({unit || "…"})</label>
             <input type="number" placeholder="0" step="0.01" value={perPm}
               onChange={(e) => setPerPm(e.target.value)} />
           </>
+        ) : (
+          <>
+            <label>Количество ({unit || "…"})</label>
+            <input type="number" placeholder="0" value={qty}
+              onChange={(e) => setQty(e.target.value)} />
+          </>
         )}
         <div className="modal-actions">
-          <button
-            className="btn-primary"
-            onClick={() => {
-              const num = (s: string) => (s === "" ? 0 : +s);
-              onSave({
-                ...item,
-                name,
-                price: num(price),
-                perPm: item.perPm !== undefined ? num(perPm) : undefined,
-              });
-              onClose();
-            }}
-          >
-            Сохранить
-          </button>
+          <button className="btn-primary" onClick={handleSave}>Сохранить</button>
           <button onClick={onClose}>Отмена</button>
         </div>
       </div>
@@ -97,14 +117,11 @@ function EditModal({ item, onSave, onClose }: {
   );
 }
 
-
-
 export default function App() {
   const [pm, setPm] = useState<string>("");
   const meters = pm === "" ? 0 : +pm;
 
   const [data, setData] = useState<Data | null>(null);
-  const [onSet, setOnSet] = useState<Record<string, boolean>>({});
   const [editing, setEditing] = useState<Item | null>(null);
   const [editList, setEditList] = useState<keyof Data | null>(null);
 
@@ -120,14 +137,38 @@ export default function App() {
 
   if (!data) return <div className="app">Загрузка…</div>;
 
+  // Сохранение: знакомый id — обновляем, новый — дописываем в конец
   const save = (updated: Item) => {
     if (!editList) return;
     setData((d) =>
-      d ? { ...d, [editList]: d[editList].map((x) => (x.id === updated.id ? updated : x)) } : d
+      d ? {
+        ...d,
+        [editList]: d[editList].some((x) => x.id === updated.id)
+          ? d[editList].map((x) => (x.id === updated.id ? updated : x))
+          : [...d[editList], updated],
+      } : d
     );
   };
-{/*
-   const exportJson = () => {
+
+  // Правка количества прямо в строке (для ручных позиций)
+  const setQty = (list: keyof Data, id: string, qty: number) =>
+    setData((d) =>
+      d ? { ...d, [list]: d[list].map((x) => (x.id === id ? { ...x, qty } : x)) } : d
+    );
+
+  // Удаление позиции
+  const remove = (list: keyof Data, id: string) => {
+    if (confirm("Удалить позицию из справочника?"))
+      setData((d) => (d ? { ...d, [list]: d[list].filter((x) => x.id !== id) } : d));
+  };
+
+  // Добавление новой позиции
+  const add = (list: keyof Data) => {
+    setEditing({ id: `n${Date.now().toString(36)}`, name: "", unit: "шт", price: 0 });
+    setEditList(list);
+  };
+
+  const exportJson = () => {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -156,24 +197,37 @@ export default function App() {
       alert("Не удалось прочитать файл: это не JSON или он повреждён");
     }
   };
-  */}
- 
+
+  const qtyOf = (item: Item) =>
+    item.perPm !== undefined ? item.perPm * meters : (item.qty ?? 0);
 
   const total =
-    data.materials.reduce((s, m) => s + (m.perPm ?? 0) * meters * m.price, 0) +
-    data.works.reduce((s, w) => s + w.price * meters, 0) +
-    data.consumables.reduce((s, m) => s + (m.perPm ?? 0) * meters * m.price, 0) +
-    data.fixed.filter((f) => onSet[f.id]).reduce((s, f) => s + f.price, 0);
+    data.materials.reduce((s, m) => s + qtyOf(m) * m.price, 0) +
+    data.works.reduce((s, w) => s + qtyOf(w) * w.price, 0) +
+    data.consumables.reduce((s, c) => s + qtyOf(c) * c.price, 0) +
+    data.fixed.reduce((s, f) => s + qtyOf(f) * f.price, 0);
 
-  const row = (item: Item, list: keyof Data, extra?: React.ReactNode) => {
-    const qty = item.perPm !== undefined ? item.perPm * meters : 1;
+  const row = (item: Item, list: keyof Data) => {
+    const qty = qtyOf(item);
     return (
       <div className="row" key={item.id}>
-        <span className="col-name">{extra}{item.name}</span>
-        <span className="num">{+qty.toFixed(2)} {item.unit}</span>
+        <span className="col-name">{item.name}</span>
+        {item.perPm !== undefined ? (
+          <span className="num">{+qty.toFixed(2)} {item.unit}</span>
+        ) : (
+          <input
+            type="number"
+            className="qty-input"
+            value={item.qty ?? 0}
+            onChange={(e) => setQty(list, item.id, e.target.value === "" ? 0 : +e.target.value)}
+          />
+        )}
         <span className="num">{fmt(item.price)} ₽</span>
         <span className="num col-sum">{fmt(Math.round(qty * item.price))} ₽</span>
-        <button title="Редактировать" onClick={() => { setEditing(item); setEditList(list); }}>✏️</button>
+        <div className="row-btns">
+          <button title="Редактировать" onClick={() => { setEditing(item); setEditList(list); }}>✏️</button>
+          <button title="Удалить" onClick={() => remove(list, item.id)}>✕</button>
+        </div>
       </div>
     );
   };
@@ -190,31 +244,26 @@ export default function App() {
       <div className="panel">
         <h3>Материалы</h3>
         {data.materials.map((m) => row(m, "materials"))}
+        <button className="add-btn" onClick={() => add("materials")}>+ Добавить позицию</button>
       </div>
 
       <div className="panel">
         <h3>Работа</h3>
         {data.works.map((w) => row(w, "works"))}
+        <button className="add-btn" onClick={() => add("works")}>+ Добавить позицию</button>
       </div>
 
       <div className="panel">
         <h3>Расходники</h3>
         {data.consumables.map((c) => row(c, "consumables"))}
+        <button className="add-btn" onClick={() => add("consumables")}>+ Добавить позицию</button>
       </div>
 
       <div className="panel">
         <h3>Ворота и калитка</h3>
-        {data.fixed.map((f) =>
-          row(f, "fixed", (
-            <input
-              type="checkbox"
-              checked={!!onSet[f.id]}
-              onChange={() => setOnSet({ ...onSet, [f.id]: !onSet[f.id] })}
-            />
-          ))
-        )}
+        {data.fixed.map((f) => row(f, "fixed"))}
+        <button className="add-btn" onClick={() => add("fixed")}>+ Добавить позицию</button>
       </div>
-
 
 {/* <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
         <button onClick={exportJson}>⬇️ Экспорт</button>
@@ -233,7 +282,6 @@ export default function App() {
         </label>
       </div>
 */}
-     
 
       <div className="panel">
         <p className="total"><b>Итого: {fmt(total)} ₽</b></p>
