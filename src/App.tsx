@@ -126,8 +126,8 @@ export default function App() {
       d ? { ...d, [editList]: d[editList].map((x) => (x.id === updated.id ? updated : x)) } : d
     );
   };
-
-  const exportJson = () => {
+{/*
+   const exportJson = () => {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -156,6 +156,8 @@ export default function App() {
       alert("Не удалось прочитать файл: это не JSON или он повреждён");
     }
   };
+  */}
+ 
 
   const total =
     data.materials.reduce((s, m) => s + (m.perPm ?? 0) * meters * m.price, 0) +
@@ -214,8 +216,7 @@ export default function App() {
       </div>
 
 
-
-      <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+{/* <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
         <button onClick={exportJson}>⬇️ Экспорт</button>
         <label style={{ cursor: "pointer" }}>
           ⬆️ Импорт
@@ -231,6 +232,8 @@ export default function App() {
           />
         </label>
       </div>
+*/}
+     
 
       <div className="panel">
         <p className="total"><b>Итого: {fmt(total)} ₽</b></p>
