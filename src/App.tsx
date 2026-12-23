@@ -167,8 +167,8 @@ export default function App() {
     setEditing({ id: `n${Date.now().toString(36)}`, name: "", unit: "шт", price: 0 });
     setEditList(list);
   };
-
-  const exportJson = () => {
+{/*
+    const exportJson = () => {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
@@ -197,6 +197,8 @@ export default function App() {
       alert("Не удалось прочитать файл: это не JSON или он повреждён");
     }
   };
+  */}
+
 
   const qtyOf = (item: Item) =>
     item.perPm !== undefined ? item.perPm * meters : (item.qty ?? 0);
@@ -207,39 +209,45 @@ export default function App() {
     data.consumables.reduce((s, c) => s + qtyOf(c) * c.price, 0) +
     data.fixed.reduce((s, f) => s + qtyOf(f) * f.price, 0);
 
-  const row = (item: Item, list: keyof Data) => {
+   const row = (item: Item, list: keyof Data) => {
     const qty = qtyOf(item);
     return (
       <div className="row" key={item.id}>
-        <span className="col-name">{item.name}</span>
-        {item.perPm !== undefined ? (
-          <span className="num">{+qty.toFixed(2)} {item.unit}</span>
-        ) : (
-          <input
-            type="number"
-            className="qty-input"
-            value={item.qty ?? 0}
-            onChange={(e) => setQty(list, item.id, e.target.value === "" ? 0 : +e.target.value)}
-          />
-        )}
-        <span className="num">{fmt(item.price)} ₽</span>
-        <span className="num col-sum">{fmt(Math.round(qty * item.price))} ₽</span>
-        <div className="row-btns">
-          <button title="Редактировать" onClick={() => { setEditing(item); setEditList(list); }}>✏️</button>
-          <button title="Удалить" onClick={() => remove(list, item.id)}>✕</button>
+        <div className="row-top">
+          <span className="col-name">{item.name}</span>
+          <div className="row-btns">
+            <button title="Редактировать" onClick={() => { setEditing(item); setEditList(list); }}>✏️</button>
+            <button title="Удалить" onClick={() => remove(list, item.id)}>✕</button>
+          </div>
+        </div>
+        <div className="row-bottom">
+          {item.perPm !== undefined ? (
+            <span className="num">{+qty.toFixed(2)} {item.unit}</span>
+          ) : (
+            <input
+              type="number"
+              className="qty-input"
+              value={item.qty ?? 0}
+              onChange={(e) => setQty(list, item.id, e.target.value === "" ? 0 : +e.target.value)}
+            />
+          )}
+          <span className="num price">{fmt(item.price)} ₽</span>
+          <span className="num col-sum">{fmt(Math.round(qty * item.price))} ₽</span>
         </div>
       </div>
     );
   };
+
 
   return (
     <div className="app">
       <h2>Калькулятор забора</h2>
 
       <div className="panel">
-        <label>Погонные метры</label>
-        <input type="number" placeholder="0" value={pm} onChange={(e) => setPm(e.target.value)} />
-      </div>
+  <h3>Погонные метры</h3>
+  <input type="number" placeholder="0" value={pm} onChange={(e) => setPm(e.target.value)} />
+</div>
+
 
       <div className="panel">
         <h3>Материалы</h3>
