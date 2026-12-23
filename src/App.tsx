@@ -85,9 +85,9 @@ function EditModal({ item, onSave, onClose }: {
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <h3>{name === "" && item.name === "" ? "Новая позиция" : "Редактирование"}</h3>
         <label>Название</label>
-        <input value={name} onChange={(e) => setName(e.target.value)} />
+        <input type="text" autoComplete="off" value={name} onChange={(e) => setName(e.target.value)} />
         <label>Единица измерения</label>
-        <input value={unit} onChange={(e) => setUnit(e.target.value)} />
+        <input type="text" autoComplete="off" value={unit} onChange={(e) => setUnit(e.target.value)} />
         <label>Цена, ₽ за {unit || "…"}</label>
         <input type="number" placeholder="0" value={price}
           onChange={(e) => setPrice(e.target.value)} />
@@ -167,7 +167,7 @@ export default function App() {
     setEditing({ id: `n${Date.now().toString(36)}`, name: "", unit: "шт", price: 0 });
     setEditList(list);
   };
-{/*
+
     const exportJson = () => {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
     const url = URL.createObjectURL(blob);
@@ -197,21 +197,26 @@ export default function App() {
       alert("Не удалось прочитать файл: это не JSON или он повреждён");
     }
   };
-  */}
+  
 
 
   const qtyOf = (item: Item) =>
     item.perPm !== undefined ? item.perPm * meters : (item.qty ?? 0);
 
-  const total =
-    data.materials.reduce((s, m) => s + qtyOf(m) * m.price, 0) +
-    data.works.reduce((s, w) => s + qtyOf(w) * w.price, 0) +
-    data.consumables.reduce((s, c) => s + qtyOf(c) * c.price, 0) +
-    data.fixed.reduce((s, f) => s + qtyOf(f) * f.price, 0);
+    // Штуки нельзя купить дробью: 12,4 столба = 13 столбов
+    const roundQty = (item: Item, qty: number) =>
+      item.unit === "шт" ? Math.ceil(qty - 0.000001) : qty;
+  
+    const total =
+    data.materials.reduce((s, m) => s + roundQty(m, qtyOf(m)) * m.price, 0) +
+    data.works.reduce((s, w) => s + roundQty(w, qtyOf(w)) * w.price, 0) +
+    data.consumables.reduce((s, c) => s + roundQty(c, qtyOf(c)) * c.price, 0) +
+    data.fixed.reduce((s, f) => s + roundQty(f, qtyOf(f)) * f.price, 0);
 
-   const row = (item: Item, list: keyof Data) => {
-    const qty = qtyOf(item);
-    return (
+
+    const row = (item: Item, list: keyof Data) => {
+      const qty = roundQty(item, qtyOf(item));
+      return (
       <div className="row" key={item.id}>
         <div className="row-top">
           <span className="col-name">{item.name}</span>
@@ -225,11 +230,13 @@ export default function App() {
             <span className="num">{+qty.toFixed(2)} {item.unit}</span>
           ) : (
             <input
-              type="number"
-              className="qty-input"
-              value={item.qty ?? 0}
-              onChange={(e) => setQty(list, item.id, e.target.value === "" ? 0 : +e.target.value)}
-            />
+            type="number"
+            className="qty-input"
+            placeholder="0"
+            value={item.qty ?? ""}
+            onChange={(e) => setQty(list, item.id, e.target.value === "" ? 0 : +e.target.value)}
+          />
+          
           )}
           <span className="num price">{fmt(item.price)} ₽</span>
           <span className="num col-sum">{fmt(Math.round(qty * item.price))} ₽</span>
@@ -273,10 +280,10 @@ export default function App() {
         <button className="add-btn" onClick={() => add("fixed")}>+ Добавить позицию</button>
       </div>
 
-{/* <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
-        <button onClick={exportJson}>⬇️ Экспорт</button>
+ <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
+        <button onClick={exportJson}>Экспорт</button>
         <label style={{ cursor: "pointer" }}>
-          ⬆️ Импорт
+          Импорт
           <input
             type="file"
             accept=".json,application/json"
@@ -289,7 +296,7 @@ export default function App() {
           />
         </label>
       </div>
-*/}
+
 
       <div className="panel">
         <p className="total"><b>Итого: {fmt(total)} ₽</b></p>
